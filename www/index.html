@@ -8,8 +8,15 @@
 </head>
 <body>
 <nav id="nav" aria-label="Navegación principal">
-  <a href="#/home" data-t="home"><span class="ico">🏠</span><span>Inicio</span></a>
-  <a href="#/fav" data-t="fav"><span class="ico">♥</span><span>Favoritos</span></a>
+  <div class="nav-brand" aria-hidden="true">M<span>A</span></div>
+  <a href="#/home" data-t="home">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/></svg>
+    <span>Inicio</span>
+  </a>
+  <a href="#/fav" data-t="fav">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5s-7.5-4.7-9.2-9C1.5 8.1 3.7 5 7 5c1.9 0 3.6 1 5 2.6C13.4 6 15.1 5 17 5c3.3 0 5.5 3.1 4.2 6.5-1.7 4.3-9.2 9-9.2 9Z"/></svg>
+    <span>Favoritos</span>
+  </a>
 </nav>
 <main id="app"></main>
 <script src="sources.js"></script>

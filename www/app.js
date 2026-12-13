@@ -10,6 +10,7 @@ const store = {
 let curSrc = store.get('src', 'jkanime');
 let query = '';
 let epReverse = store.get('epRev', false);
+let epPage = 0;
 let usedDpad = false;
 const cache = {};
 const homeCache = {};
@@ -22,12 +23,79 @@ function syncTvMode() {
 syncTvMode();
 window.addEventListener('resize', syncTvMode);
 
+const hasValidImg = u => typeof u === 'string' && /^https?:\/\/.+\./i.test(u.trim());
+
+/* Filtra tarjetas con títulos genéricos/rotos sin imagen antes de renderizar */
+function cleanItems(list) {
+  const seenUrls = new Set();
+  const junkTitle = /^(detalles|ver|buscado recientemente:?|inicio|anime)$/i;
+  return (list || []).filter(a => {
+    if (!a || !a.url || seenUrls.has(a.url)) return false;
+    const t = String(a.title || '').trim();
+    if (!t) return false;
+    if (junkTitle.test(t) && !hasValidImg(a.cover)) return false;
+    seenUrls.add(a.url);
+    return true;
+  });
+}
+
+/* Deduplica servidores por URL y limpia etiquetas repetidas solo a nivel UI */
+function dedupeServers(raw) {
+  const byUrl = new Set();
+  const cleaned = [];
+  for (const s of (raw || [])) {
+    if (!s || !s.url) continue;
+    const norm = String(s.url).trim();
+    if (byUrl.has(norm)) continue;
+    byUrl.add(norm);
+    let label = String(s.name || '').replace(/\s+/g, ' ').trim();
+    if (!label || /^(servidor|opcion|opción|video|embed|player|server)\s*\d*$/i.test(label)) {
+      try {
+        const host = new URL(norm).hostname.replace(/^(www|m|embed|player)\./i, '').split('.')[0];
+        if (host) label = host.charAt(0).toUpperCase() + host.slice(1);
+      } catch (e) {}
+    }
+    cleaned.push({ ...s, url: norm, name: label || 'Opción' });
+  }
+  const counts = {};
+  for (const s of cleaned) counts[s.name] = (counts[s.name] || 0) + 1;
+  const idxMap = {};
+  const out = cleaned.map(s => {
+    if (counts[s.name] > 1) {
+      idxMap[s.name] = (idxMap[s.name] || 0) + 1;
+      return { ...s, name: `${s.name} #${idxMap[s.name]}` };
+    }
+    return s;
+  });
+  if (raw && raw.diag) out.diag = raw.diag;
+  return out;
+}
+
 const card = (src, a, badge) => {
-  const hasImg = a.cover && /^https?:\/\//i.test(a.cover);
-  return `<a class="card" href="${a.ep ? `#/watch/${src}/${enc(a.url)}/${a.ep}` : `#/anime/${src}/${enc(a.url)}`}">
+  const ok = hasValidImg(a.cover);
+  const initial = esc(String(a.title || 'A').trim().charAt(0).toUpperCase());
+  const href = a.ep ? `#/watch/${src}/${enc(a.url)}/${a.ep}` : `#/anime/${src}/${enc(a.url)}`;
+  return `<a class="card" href="${href}">
     ${badge ? `<div class="badge">${esc(badge)}</div>` : ''}
-    <div class="poster">${hasImg ? `<img referrerpolicy="no-referrer" loading="lazy" src="${esc(a.cover)}" alt="" onerror="this.remove()">` : ''}<span>🎬</span></div>
+    <div class="poster">${ok ? `<img referrerpolicy="no-referrer" loading="lazy" src="${esc(a.cover)}" alt="" onerror="this.remove()">` : ''}<span>${initial}</span></div>
     <span class="ctitle">${esc(a.title)}</span></a>`;
+};
+
+const heroBanner = (src, a, tag) => {
+  if (!a || !hasValidImg(a.cover)) return '';
+  const href = a.ep ? `#/watch/${src}/${enc(a.url)}/${a.ep}` : `#/anime/${src}/${enc(a.url)}`;
+  return `<section class="hero">
+    <img class="hero-bg" referrerpolicy="no-referrer" src="${esc(a.cover)}" alt="" onerror="this.remove()">
+    <div class="hero-shade"></div>
+    <div class="hero-inner">
+      <img class="hero-poster" referrerpolicy="no-referrer" src="${esc(a.cover)}" alt="" onerror="this.remove()">
+      <div class="hero-info">
+        <div class="hero-tag">${esc(tag)}</div>
+        <h2 class="hero-title">${esc(a.title)}</h2>
+        <a class="btn" id="heroBtn" href="${href}">▶ ${a.ep ? 'Continuar Ep. ' + a.ep : 'Ver ahora'}</a>
+      </div>
+    </div>
+  </section>`;
 };
 
 const errBox = e => `<p class="msg">⚠️ ${esc(e.message || e)}<br><br>Puede ser falta de internet, que la web cambió o que bloquea la app.<br><br><button class="btn" id="retryBtn">Reintentar</button></p>`;
@@ -74,14 +142,16 @@ const GENRES = [
 async function viewHome() {
   const my = ++token;
   const chips = Object.values(SOURCES).map(s => `<button class="chip ${s.id === curSrc ? 'on' : ''}" data-s="${s.id}">${s.name}</button>`).join('');
-  app.innerHTML = `<div class="topbar"><h1>MiAnime</h1></div>
-    <div class="chips">${chips}</div>
-    <form id="sf">
+  app.innerHTML = `<header class="topbar">
+      <h1 class="brand">MI<span>ANIME</span></h1>
+      <div class="chips">${chips}</div>
+    </header>
+    <form class="searchbar" id="sf">
       <input id="q" placeholder="Buscar anime…" value="${esc(query)}">
       ${query ? '<button type="button" class="btn sec" id="clr" title="Limpiar">✕</button>' : ''}
       <button class="btn" type="submit">Buscar</button>
     </form>
-    <div id="content"><p class="msg">Cargando…</p></div>`;
+    <div id="content"><p class="msg">Cargando catálogo…</p></div>`;
 
   app.querySelectorAll('.chip').forEach(b => b.onclick = () => {
     curSrc = b.dataset.s;
@@ -95,9 +165,10 @@ async function viewHome() {
   const src = SOURCES[curSrc];
   try {
     if (query) {
-      const list = await src.search(query);
+      const list = cleanItems(await src.search(query));
       if (my !== token) return;
-      $('#content').innerHTML = `<div class="grid">${list.length ? list.map(a => card(curSrc, a)).join('') : '<p class="msg">Sin resultados.</p>'}</div>`;
+      $('#content').innerHTML = `<div class="section-title">Resultados para "${esc(query)}"</div>
+        <div class="grid">${list.length ? list.map(a => card(curSrc, a)).join('') : '<p class="msg">Sin resultados.</p>'}</div>`;
       focusFirst('#content .card');
     } else {
       let data = homeCache[curSrc];
@@ -106,35 +177,44 @@ async function viewHome() {
         const genrePromises = GENRES.map(async g => {
           try {
             const list = src.genre ? await src.genre(g.id) : await src.search(g.name);
-            return { ...g, list: list.slice(0, 8) };
+            return { ...g, list: cleanItems(list).slice(0, 10) };
           } catch (e) { return { ...g, list: [] }; }
         });
-        const latest = await latestPromise;
+        const latest = cleanItems(await latestPromise);
         const genresData = await Promise.all(genrePromises);
         data = { ts: Date.now(), latest, genresData };
         homeCache[curSrc] = data;
       }
       if (my !== token) return;
 
+      const rec = recents().filter(r => r && r.title && !/^buscado recientemente:?$/i.test(r.title));
+      const allCandidates = [
+        ...rec.map(r => ({ src: r.src, item: r, tag: 'Seguir viendo' })),
+        ...data.latest.map(a => ({ src: curSrc, item: a, tag: 'Destacado' })),
+        ...data.genresData.flatMap(g => g.list.map(a => ({ src: curSrc, item: a, tag: g.name })))
+      ];
+      const feat = allCandidates.find(c => hasValidImg(c.item.cover));
+
       let html = '';
-      const rec = recents();
+      if (feat) html += heroBanner(feat.src, feat.item, feat.tag);
+
       if (rec.length) {
         html += `<div class="section-title">Seguir viendo</div>`;
         html += `<div class="horizontal-grid">${rec.map(r => card(r.src, r, 'Ep. ' + r.ep)).join('')}</div>`;
       }
-      html += `<div class="section-title">Últimos animes</div>`;
-      html += data.latest.length
-        ? `<div class="horizontal-grid">${data.latest.slice(0, 12).map(a => card(curSrc, a)).join('')}</div>`
-        : `<p class="msg">No hay animes recientes.</p>`;
-
+      if (data.latest.length) {
+        html += `<div class="section-title">Últimos animes</div>`;
+        html += `<div class="horizontal-grid">${data.latest.slice(0, 14).map(a => card(curSrc, a)).join('')}</div>`;
+      }
       for (const g of data.genresData) {
         if (g.list.length > 0) {
           html += `<div class="section-title">${g.name}</div>`;
           html += `<div class="horizontal-grid">${g.list.map(a => card(curSrc, a)).join('')}</div>`;
         }
       }
+      if (!html) html = '<p class="msg">No se encontraron animes en esta fuente. Probá cambiar de fuente arriba.</p>';
       $('#content').innerHTML = html;
-      focusFirst('#content .card');
+      focusFirst('#heroBtn, #content .card');
     }
   } catch (e) {
     if (my === token) {
@@ -147,8 +227,8 @@ async function viewHome() {
 
 function viewFav() {
   const f = favs();
-  app.innerHTML = `<div class="topbar"><h1>Favoritos</h1></div>
-    <div class="grid">${f.length ? f.map(a => card(a.src, a)).join('') : '<p class="msg">Aún no tienes favoritos. Ábrelos con ♥ desde la ficha de un anime.</p>'}</div>`;
+  app.innerHTML = `<header class="topbar"><h1 class="brand">FAVO<span>RITOS</span></h1></header>
+    <div class="grid">${f.length ? f.map(a => card(a.src, a)).join('') : '<p class="msg">Aún no tienes favoritos. Guardalos con ♥ desde la ficha de un anime.</p>'}</div>`;
   focusFirst('#app .card');
 }
 
@@ -160,32 +240,55 @@ async function getDetail(src, url) {
 
 async function viewAnime(src, url) {
   const my = ++token;
-  app.innerHTML = '<p class="msg">Cargando…</p>';
+  app.innerHTML = '<p class="msg">Cargando ficha…</p>';
   try {
     const d = await getDetail(src, url);
     if (my !== token) return;
     const s = seen(src, url), last = store.get('last:' + src + '|' + url, 0);
-    const eps = epReverse ? [...d.episodes].reverse() : d.episodes;
+    const ordered = epReverse ? [...d.episodes].reverse() : [...d.episodes];
     const resumeEp = last || d.episodes[0];
+    const pageSize = 50;
+    const totalPages = Math.max(1, Math.ceil(ordered.length / pageSize));
+    if (epPage >= totalPages) epPage = 0;
+    const slice = ordered.slice(epPage * pageSize, (epPage + 1) * pageSize);
 
+    const rangeTabs = totalPages > 1
+      ? `<div class="chips" id="epRanges">${Array.from({ length: totalPages }, (_, idx) => {
+          const chunk = ordered.slice(idx * pageSize, (idx + 1) * pageSize);
+          return `<button class="chip ${idx === epPage ? 'on' : ''}" data-p="${idx}">${chunk[0]}–${chunk[chunk.length - 1]}</button>`;
+        }).join('')}</div>`
+      : '';
+
+    const coverOk = hasValidImg(d.cover);
     app.innerHTML = `<div class="row">
-        <button class="btn sec" id="backBtn">← Volver</button>
-        <button class="btn sec" id="favBtn">${isFav(src, url) ? '♥ Quitar' : '♡ Favorito'}</button>
-        ${resumeEp ? `<a class="btn" id="playMain" href="#/watch/${src}/${enc(url)}/${resumeEp}">▶ ${last ? 'Seguir Ep. ' + last : 'Ver Ep. ' + resumeEp}</a>` : ''}
+        <button class="btn sec sm" id="backBtn">← Volver</button>
       </div>
-      <div class="det">
-        <img referrerpolicy="no-referrer" src="${esc(d.cover)}" alt="">
-        <div><h2>${esc(d.title)}</h2><div class="syn">${esc(d.synopsis)}</div></div>
-      </div>
+      <section class="det-hero">
+        ${coverOk ? `<img class="det-bg" referrerpolicy="no-referrer" src="${esc(d.cover)}" alt="" onerror="this.remove()">` : ''}
+        <div class="det-shade"></div>
+        <div class="det">
+          ${coverOk ? `<img referrerpolicy="no-referrer" src="${esc(d.cover)}" alt="" onerror="this.remove()">` : ''}
+          <div>
+            <h2>${esc(d.title)}</h2>
+            <div class="row">
+              ${resumeEp ? `<a class="btn" id="playMain" href="#/watch/${src}/${enc(url)}/${resumeEp}">▶ ${last ? 'Seguir Ep. ' + last : 'Ver Ep. ' + resumeEp}</a>` : ''}
+              <button class="btn sec" id="favBtn">${isFav(src, url) ? '♥ En favoritos' : '♡ Favorito'}</button>
+            </div>
+            <div class="syn">${esc(d.synopsis || 'Sin sinopsis disponible.')}</div>
+          </div>
+        </div>
+      </section>
       <div class="eps-head">
-        <b>${d.episodes.length} episodios</b>
-        <button class="btn sec" id="ordBtn">${epReverse ? '↓ Recientes primero' : '↑ Desde el 1'}</button>
+        <div class="section-title" style="margin:0">Episodios (${d.episodes.length})</div>
+        <button class="btn sec sm" id="ordBtn">${epReverse ? '↓ Recientes primero' : '↑ Desde el 1'}</button>
       </div>
-      <div class="eps">${eps.map(n => `<a class="ep ${s.includes(n) ? 'seen' : ''} ${n === last ? 'last' : ''}" href="#/watch/${src}/${enc(url)}/${n}">${n}</a>`).join('') || '<p class="msg">No se encontraron episodios.</p>'}</div>`;
+      ${rangeTabs}
+      <div class="eps">${slice.map(n => `<a class="ep ${s.includes(n) ? 'seen' : ''} ${n === last ? 'last' : ''}" href="#/watch/${src}/${enc(url)}/${n}">${n}</a>`).join('') || '<p class="msg">No se encontraron episodios.</p>'}</div>`;
 
     $('#backBtn').onclick = () => history.back();
     $('#favBtn').onclick = () => toggleFav(src, url);
-    $('#ordBtn').onclick = () => { epReverse = !epReverse; store.set('epRev', epReverse); viewAnime(src, url); };
+    $('#ordBtn').onclick = () => { epReverse = !epReverse; epPage = 0; store.set('epRev', epReverse); viewAnime(src, url); };
+    app.querySelectorAll('#epRanges .chip').forEach(b => b.onclick = () => { epPage = +b.dataset.p; viewAnime(src, url); });
     focusFirst('#playMain, .ep.last, .ep');
   } catch (e) {
     if (my === token) {
@@ -198,21 +301,22 @@ async function viewAnime(src, url) {
 
 async function viewWatch(src, url, n) {
   const my = ++token;
-  app.innerHTML = '<p class="msg">Buscando servidores…</p>';
+  app.innerHTML = '<p class="msg">Cargando reproductor…</p>';
   try {
     const S = SOURCES[src];
     const d = await getDetail(src, url);
-    const servers = await S.servers(S.episodeUrl(url, n));
+    const rawServers = await S.servers(S.episodeUrl(url, n));
     if (my !== token) return;
+    const servers = dedupeServers(rawServers);
     markSeen(src, url, n, d);
     const i = d.episodes.indexOf(n);
     const prev = d.episodes[i - 1], next = d.episodes[i + 1];
     const pref = store.get('pref', '');
     let idx = Math.max(0, servers.findIndex(s => s.name === pref));
 
-    app.innerHTML = `<div class="row">
-        <button class="btn sec" id="backBtn">← ${esc(d.title).slice(0, 28)}</button>
-        <b>Episodio ${n}</b>
+    app.innerHTML = `<div class="watch-head">
+        <button class="btn sec sm" id="backBtn">← ${esc(d.title).slice(0, 32)}</button>
+        <span class="ep-pill">Episodio ${n}</span>
       </div>
       <div class="player" id="pl" tabindex="0">
         <button class="fsx" id="fsx">Salir ✕</button>
@@ -229,13 +333,22 @@ async function viewWatch(src, url, n) {
         ${prev ? `<a class="btn sec" href="#/watch/${src}/${enc(url)}/${prev}">◀ Anterior</a>` : ''}
         ${next ? `<a class="btn sec" href="#/watch/${src}/${enc(url)}/${next}">Siguiente ▶</a>` : ''}
       </div>
+      <div class="srv-label">Servidores disponibles (${servers.length})</div>
       <div class="row" id="srv">${servers.map((s, k) => `<button class="chip" data-k="${k}">${esc(s.name)}</button>`).join('')}</div>
-      <p class="msg" style="padding:4px">${servers.length} servidores encontrados. En TV pulsá "Ver en pantalla completa" y usá el botón Atrás del control para salir.</p>
-      <div class="row"><button class="btn sec" id="tgS"></button><button class="btn sec" id="tgD"></button></div>
-      <button class="btn sec" id="dg">🛠 Diagnóstico</button>
-      <textarea id="dgbox" readonly style="display:none;width:100%;height:220px;margin-top:8px;background:#1a1d27;color:#ccc;border:0;border-radius:8px;font-size:11px"></textarea>`;
+      <div class="row">
+        <button class="btn sec sm" id="advBtn">⚙ Opciones avanzadas</button>
+      </div>
+      <div class="adv-panel" id="advPanel">
+        <div class="row">
+          <button class="btn sec sm" id="tgS"></button>
+          <button class="btn sec sm" id="tgD"></button>
+          <button class="btn sec sm" id="dg">🛠 Diagnóstico</button>
+        </div>
+        <textarea id="dgbox" readonly style="display:none;width:100%;height:200px;margin-top:8px;background:#0a0b10;color:#ccc;border:1px solid rgba(255,255,255,.1);border-radius:8px;font-size:11px;padding:8px"></textarea>
+      </div>`;
 
     $('#backBtn').onclick = () => history.back();
+    $('#advBtn').onclick = () => $('#advPanel').classList.toggle('open');
     const pl = $('#pl');
     let hudTimer = null;
 
@@ -268,7 +381,7 @@ async function viewWatch(src, url, n) {
       if (vid) vid.controls = !inFs;
     };
 
-    const triggerPlay = (refocusId) => {
+    const triggerPlay = refocusId => {
       const vid = pl.querySelector('video');
       if (vid) {
         if (vid.paused) { vid.play().catch(() => {}); flashHud(false); }
@@ -346,7 +459,6 @@ async function viewWatch(src, url, n) {
       f.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture';
       f.allowFullscreen = true;
       f.referrerPolicy = 'no-referrer';
-      // sandbox sin allow-popups ni allow-top-navigation: los anuncios no pueden abrir ventanas ni redirigir la app
       if (store.get('shield2', false)) f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-presentation');
       pl.appendChild(f);
       syncVidControls();
@@ -373,7 +485,7 @@ async function viewWatch(src, url, n) {
       store.set('pref', sv.name);
       if (/\.(m3u8|mp4)(\?|#|$)/i.test(sv.url)) { showVideo(sv.url, () => showFrame(sv.url)); return; }
       if (store.get('direct', true)) {
-        say('Buscando enlace directo (sin anuncios)…');
+        say('Cargando video…');
         try {
           const r = await Promise.race([S.resolve(sv.url), new Promise(res => setTimeout(() => res(null), 8000))]);
           if (myP !== ptok) return;
@@ -426,7 +538,6 @@ function moveFocus(dir) {
     return;
   }
 
-  // En carruseles horizontales, primero intentar el hermano inmediato antes de saltar al menú lateral
   const row = cur.closest('.horizontal-grid, .chips');
   if (row && (dir === 'left' || dir === 'right')) {
     const rowItems = [...row.querySelectorAll('a[href], button:not([disabled])')].filter(el => el.offsetParent !== null);
@@ -482,7 +593,6 @@ window.addEventListener('keydown', e => {
   const active = document.activeElement;
   const typing = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA');
 
-  // Atajos en pantalla completa CSS y sobre el reproductor
   const pl = $('#pl');
   if (pl && pl.classList.contains('fs')) {
     const vid = pl.querySelector('video');
@@ -512,7 +622,7 @@ window.addEventListener('keydown', e => {
   else if (isRight) { e.preventDefault(); moveFocus('right'); }
 });
 
-/* ---- router por hash (el botón "atrás" de Android funciona solo) ---- */
+/* ---- router por hash ---- */
 function route() {
   const p = location.hash.replace(/^#\/?/, '').split('/');
   const isWatch = p[0] === 'watch';
@@ -522,7 +632,7 @@ function route() {
   nav.classList.toggle('hide', isWatch);
   nav.querySelectorAll('a').forEach(a => a.classList.toggle('on', a.dataset.t === (p[0] === 'fav' ? 'fav' : 'home')));
   window.scrollTo(0, 0);
-  if (p[0] === 'anime') viewAnime(p[1], decodeURIComponent(p[2]));
+  if (p[0] === 'anime') { epPage = 0; viewAnime(p[1], decodeURIComponent(p[2])); }
   else if (isWatch) viewWatch(p[1], decodeURIComponent(p[2]), parseInt(p[3]));
   else if (p[0] === 'fav') viewFav();
   else viewHome();
