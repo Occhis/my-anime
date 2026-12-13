@@ -63,6 +63,7 @@ jobs:
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.widget.FrameLayout;
+          import androidx.activity.OnBackPressedCallback;
           import com.getcapacitor.Bridge;
           import com.getcapacitor.BridgeActivity;
           import com.getcapacitor.BridgeWebChromeClient;
@@ -93,6 +94,7 @@ jobs:
               };
 
               private volatile String currentUrl = "";
+              private volatile boolean cssFullscreen = false;
               private View customView;
               private WebChromeClient.CustomViewCallback customCb;
               private Chrome chromeClient;
@@ -130,11 +132,57 @@ jobs:
                   wv.setFocusable(true);
                   wv.setFocusableInTouchMode(true);
                   wv.requestFocus();
+                  getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+                      @Override
+                      public void handleOnBackPressed() {
+                          if (customView != null && chromeClient != null) {
+                              chromeClient.onHideCustomView();
+                              return;
+                          }
+                          if (cssFullscreen) {
+                              exitCssFullscreen();
+                              return;
+                          }
+                          setEnabled(false);
+                          getOnBackPressedDispatcher().onBackPressed();
+                          setEnabled(true);
+                      }
+                  });
+              }
+
+              private void applyImmersive(boolean on) {
+                  if (on) {
+                      getWindow().getDecorView().setSystemUiVisibility(
+                              View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                              | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+                      setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                  } else {
+                      getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+                      setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                  }
+              }
+
+              private void exitCssFullscreen() {
+                  cssFullscreen = false;
+                  applyImmersive(false);
+                  Bridge b = getBridge();
+                  if (b != null && b.getWebView() != null) {
+                      WebView wv = b.getWebView();
+                      wv.evaluateJavascript("window.__exitFs && window.__exitFs()", null);
+                  }
               }
 
               public class TvBridge {
                   @JavascriptInterface
-                  public void tap(final float xRatio, final float yRatio) {
+                  public void setFullscreen(final boolean on) {
+                      runOnUiThread(() -> {
+                          cssFullscreen = on;
+                          applyImmersive(on);
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void tap(final float xRatio, final float yRatio, final String refocusId) {
                       runOnUiThread(() -> {
                           Bridge b = getBridge();
                           if (b == null || b.getWebView() == null) return;
@@ -148,29 +196,14 @@ jobs:
                           wv.dispatchTouchEvent(up);
                           down.recycle();
                           up.recycle();
+                          if (refocusId != null && refocusId.matches("[a-zA-Z0-9_-]+")) {
+                              wv.postDelayed(() -> wv.evaluateJavascript(
+                                  "window.focus();(function(){var e=document.getElementById('" + refocusId + "');if(e)e.focus({preventScroll:true});})();",
+                                  null
+                              ), 220);
+                          }
                       });
                   }
-              }
-
-              @Override
-              public void onBackPressed() {
-                  if (customView != null && chromeClient != null) {
-                      chromeClient.onHideCustomView();
-                      return;
-                  }
-                  Bridge b = getBridge();
-                  if (b != null && b.getWebView() != null) {
-                      b.getWebView().evaluateJavascript(
-                          "(function(){return window.__exitFs ? window.__exitFs() : false;})()",
-                          val -> {
-                              if (!"true".equals(val)) {
-                                  MainActivity.super.onBackPressed();
-                              }
-                          }
-                      );
-                      return;
-                  }
-                  super.onBackPressed();
               }
 
               private class Client extends BridgeWebViewClient {

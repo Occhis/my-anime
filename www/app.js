@@ -214,53 +214,130 @@ async function viewWatch(src, url, n) {
         <button class="btn sec" id="backBtn">← ${esc(d.title).slice(0, 28)}</button>
         <b>Episodio ${n}</b>
       </div>
-      <div class="player" id="pl" tabindex="0"><button class="fsx" id="fsx">Salir ✕</button>${servers.length ? '' : '<p class="msg">No se encontraron servidores.</p>'}</div>
+      <div class="player" id="pl" tabindex="0">
+        <button class="fsx" id="fsx">Salir ✕</button>
+        <div class="vosd" id="vosd">
+          <div class="vosd-top"><span id="vosdState">▶ Episodio ${n}</span><span id="vosdTime">00:00 / 00:00</span></div>
+          <div class="vosd-bar"><div class="vosd-fill" id="vosdFill"></div></div>
+        </div>
+        ${servers.length ? '' : '<p class="msg">No se encontraron servidores.</p>'}
+      </div>
       <div class="row" id="pctrl">
-        <button class="btn" id="playBtn">▶ Reproducir / Pausar</button>
+        <button class="btn" id="fsPlayBtn">▶ Ver en pantalla completa</button>
+        <button class="btn sec" id="playBtn">⏯ Play / Pausa</button>
         <button class="btn sec" id="fs">⛶ Pantalla completa</button>
         ${prev ? `<a class="btn sec" href="#/watch/${src}/${enc(url)}/${prev}">◀ Anterior</a>` : ''}
         ${next ? `<a class="btn sec" href="#/watch/${src}/${enc(url)}/${next}">Siguiente ▶</a>` : ''}
       </div>
       <div class="row" id="srv">${servers.map((s, k) => `<button class="chip" data-k="${k}">${esc(s.name)}</button>`).join('')}</div>
-      <p class="msg" style="padding:4px">${servers.length} servidores encontrados. En TV pulsá OK en "Reproducir / Pausar" o sobre el video.</p>
+      <p class="msg" style="padding:4px">${servers.length} servidores encontrados. En TV pulsá "Ver en pantalla completa" y usá el botón Atrás del control para salir.</p>
       <div class="row"><button class="btn sec" id="tgS"></button><button class="btn sec" id="tgD"></button></div>
       <button class="btn sec" id="dg">🛠 Diagnóstico</button>
       <textarea id="dgbox" readonly style="display:none;width:100%;height:220px;margin-top:8px;background:#1a1d27;color:#ccc;border:0;border-radius:8px;font-size:11px"></textarea>`;
 
     $('#backBtn').onclick = () => history.back();
     const pl = $('#pl');
-    const triggerPlay = () => {
+    let hudTimer = null;
+
+    const fmt = sec => {
+      if (!isFinite(sec) || sec < 0) return '00:00';
+      const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+      return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    };
+    const updateHud = vid => {
+      if (!vid) return;
+      const pct = vid.duration ? Math.min(100, (vid.currentTime / vid.duration) * 100) : 0;
+      const fill = $('#vosdFill'), tm = $('#vosdTime'), st = $('#vosdState');
+      if (fill) fill.style.width = pct + '%';
+      if (tm) tm.textContent = fmt(vid.currentTime) + ' / ' + fmt(vid.duration);
+      if (st) st.textContent = (vid.paused ? '⏸ Pausado' : '▶ Reproduciendo') + ' · Ep. ' + n;
+    };
+    const flashHud = keepOpen => {
+      clearTimeout(hudTimer);
+      pl.classList.add('hud-on');
+      const vid = pl.querySelector('video');
+      if (vid) updateHud(vid);
+      if (!keepOpen) hudTimer = setTimeout(() => pl.classList.remove('hud-on'), 2500);
+    };
+    window.__flashHud = flashHud;
+
+    const syncVidControls = () => {
+      const vid = pl.querySelector('video');
+      const inFs = pl.classList.contains('fs');
+      pl.classList.toggle('has-vid', !!vid);
+      if (vid) vid.controls = !inFs;
+    };
+
+    const triggerPlay = (refocusId) => {
       const vid = pl.querySelector('video');
       if (vid) {
-        if (vid.paused) vid.play().catch(() => {});
-        else vid.pause();
+        if (vid.paused) { vid.play().catch(() => {}); flashHud(false); }
+        else { vid.pause(); flashHud(true); }
         return;
       }
       const r = pl.getBoundingClientRect();
       const xr = (r.left + r.width / 2) / window.innerWidth;
       const yr = (r.top + r.height / 2) / window.innerHeight;
       if (window.TvBridge && window.TvBridge.tap) {
-        window.TvBridge.tap(xr, yr);
+        window.TvBridge.tap(xr, yr, refocusId || '');
       } else {
         const f = pl.querySelector('iframe');
         if (f) f.focus();
       }
     };
-    window.__triggerPlay = triggerPlay;
-    window.__exitFs = () => {
+
+    const enterFs = autoPlay => {
+      pl.classList.add('fs');
+      syncVidControls();
+      if (window.TvBridge && window.TvBridge.setFullscreen) window.TvBridge.setFullscreen(true);
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      const vid = pl.querySelector('video');
+      if (vid) {
+        if (autoPlay && vid.paused) vid.play().catch(() => {});
+        flashHud(false);
+      } else {
+        if (!document.body.classList.contains('tv')) flashHud(false);
+        if (autoPlay) setTimeout(() => { if (pl.classList.contains('fs')) triggerPlay(''); }, 260);
+      }
+    };
+
+    const exitFs = () => {
       const curPl = $('#pl');
       if (curPl && curPl.classList.contains('fs')) {
-        curPl.classList.remove('fs');
-        const fs = $('#fs');
-        if (fs) fs.focus();
+        clearTimeout(hudTimer);
+        curPl.classList.remove('fs', 'hud-on');
+        syncVidControls();
+        if (window.TvBridge && window.TvBridge.setFullscreen) window.TvBridge.setFullscreen(false);
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        window.focus();
+        const btn = $('#fsPlayBtn') || $('#fs');
+        if (btn) btn.focus({ preventScroll: true });
         return true;
       }
       return false;
     };
-    $('#playBtn').onclick = triggerPlay;
-    pl.onclick = e => { if (e.target === pl) triggerPlay(); };
+
+    window.__triggerPlay = triggerPlay;
+    window.__exitFs = exitFs;
+    $('#fsPlayBtn').onclick = () => enterFs(true);
+    $('#playBtn').onclick = () => triggerPlay(pl.classList.contains('fs') ? '' : 'playBtn');
+    $('#fs').onclick = () => enterFs(false);
+    $('#fsx').onclick = exitFs;
+    pl.onclick = e => {
+      if (e.target === $('#fsx')) return;
+      if (pl.classList.contains('fs')) {
+        if (pl.querySelector('video')) {
+          if (pl.classList.contains('hud-on')) pl.classList.remove('hud-on');
+          else flashHud(false);
+        } else if (!document.body.classList.contains('tv')) {
+          flashHud(false);
+        }
+      } else if (e.target === pl) {
+        enterFs(true);
+      }
+    };
     let ptok = 0;
-    const clearPl = () => pl.querySelectorAll('iframe,video,.pmsg').forEach(f => f.remove());
+    const clearPl = () => { pl.querySelectorAll('iframe,video,.pmsg').forEach(f => f.remove()); pl.classList.remove('has-vid'); };
     const say = t => { clearPl(); const el = document.createElement('div'); el.className = 'pmsg'; el.style.cssText = 'color:#aaa;padding:16px;font-size:14px'; el.textContent = t; pl.appendChild(el); };
     const showFrame = u => {
       clearPl();
@@ -272,14 +349,21 @@ async function viewWatch(src, url, n) {
       // sandbox sin allow-popups ni allow-top-navigation: los anuncios no pueden abrir ventanas ni redirigir la app
       if (store.get('shield2', false)) f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-presentation');
       pl.appendChild(f);
+      syncVidControls();
     };
     const showVideo = (u, onFail) => {
       clearPl();
       const v = document.createElement('video');
-      v.controls = true; v.autoplay = true; v.playsInline = true;
+      v.controls = !pl.classList.contains('fs');
+      v.autoplay = true;
+      v.playsInline = true;
       v.onerror = onFail;
+      v.ontimeupdate = () => { if (pl.classList.contains('hud-on')) updateHud(v); };
+      v.onplay = () => { if (pl.classList.contains('fs')) flashHud(false); };
+      v.onpause = () => { if (pl.classList.contains('fs')) flashHud(true); };
       v.src = u;
       pl.appendChild(v);
+      syncVidControls();
     };
     const play = async k => {
       if (!servers[k]) return;
@@ -314,10 +398,8 @@ async function viewWatch(src, url, n) {
       try { document.execCommand('copy'); } catch (e) {}
     };
     $('#srv').querySelectorAll('.chip').forEach(c => c.onclick = () => { cur = +c.dataset.k; play(cur); });
-    $('#fs').onclick = () => { pl.classList.add('fs'); if (document.body.classList.contains('tv')) $('#fsx').focus(); };
-    $('#fsx').onclick = () => { pl.classList.remove('fs'); if (document.body.classList.contains('tv')) $('#fs').focus(); };
     cur = idx; play(idx);
-    focusFirst('#playBtn');
+    focusFirst('#fsPlayBtn');
   } catch (e) {
     if (my === token) {
       app.innerHTML = `<button class="btn sec" id="backBtn">← Volver</button>` + errBox(e);
@@ -405,16 +487,16 @@ window.addEventListener('keydown', e => {
   if (pl && pl.classList.contains('fs')) {
     const vid = pl.querySelector('video');
     if (isBack) { e.preventDefault(); if (window.__exitFs) window.__exitFs(); return; }
-    if (vid && isLeft) { e.preventDefault(); vid.currentTime = Math.max(0, vid.currentTime - 10); return; }
-    if (vid && isRight) { e.preventDefault(); vid.currentTime = Math.min(vid.duration || 1e9, vid.currentTime + 10); return; }
-    if (isOk && active !== $('#fsx')) { e.preventDefault(); if (window.__triggerPlay) window.__triggerPlay(); return; }
-    if (isUp || isDown) { e.preventDefault(); const fsx = $('#fsx'); if (fsx) fsx.focus(); return; }
+    if (vid && isLeft) { e.preventDefault(); vid.currentTime = Math.max(0, vid.currentTime - 10); if (window.__flashHud) window.__flashHud(false); return; }
+    if (vid && isRight) { e.preventDefault(); vid.currentTime = Math.min(vid.duration || 1e9, vid.currentTime + 10); if (window.__flashHud) window.__flashHud(false); return; }
+    if (isOk && active !== $('#fsx')) { e.preventDefault(); if (window.__triggerPlay) window.__triggerPlay(''); return; }
     return;
   }
 
   if (pl && active === pl && isOk) {
     e.preventDefault();
-    if (window.__triggerPlay) window.__triggerPlay();
+    const fp = $('#fsPlayBtn');
+    if (fp) fp.click();
     return;
   }
 
@@ -434,6 +516,7 @@ window.addEventListener('keydown', e => {
 function route() {
   const p = location.hash.replace(/^#\/?/, '').split('/');
   const isWatch = p[0] === 'watch';
+  if (!isWatch && window.TvBridge && window.TvBridge.setFullscreen) window.TvBridge.setFullscreen(false);
   document.body.classList.toggle('watch-mode', isWatch);
   const nav = $('#nav');
   nav.classList.toggle('hide', isWatch);
