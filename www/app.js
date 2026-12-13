@@ -22,9 +22,13 @@ function syncTvMode() {
 syncTvMode();
 window.addEventListener('resize', syncTvMode);
 
-const card = (src, a, badge) => `<a class="card" href="${a.ep ? `#/watch/${src}/${enc(a.url)}/${a.ep}` : `#/anime/${src}/${enc(a.url)}`}">
-  ${badge ? `<div class="badge">${esc(badge)}</div>` : ''}
-  <img referrerpolicy="no-referrer" loading="lazy" src="${esc(a.cover)}" alt=""><span>${esc(a.title)}</span></a>`;
+const card = (src, a, badge) => {
+  const hasImg = a.cover && /^https?:\/\//i.test(a.cover);
+  return `<a class="card" href="${a.ep ? `#/watch/${src}/${enc(a.url)}/${a.ep}` : `#/anime/${src}/${enc(a.url)}`}">
+    ${badge ? `<div class="badge">${esc(badge)}</div>` : ''}
+    <div class="poster">${hasImg ? `<img referrerpolicy="no-referrer" loading="lazy" src="${esc(a.cover)}" alt="" onerror="this.remove()">` : ''}<span>🎬</span></div>
+    <span class="ctitle">${esc(a.title)}</span></a>`;
+};
 
 const errBox = e => `<p class="msg">⚠️ ${esc(e.message || e)}<br><br>Puede ser falta de internet, que la web cambió o que bloquea la app.<br><br><button class="btn" id="retryBtn">Reintentar</button></p>`;
 
@@ -210,20 +214,51 @@ async function viewWatch(src, url, n) {
         <button class="btn sec" id="backBtn">← ${esc(d.title).slice(0, 28)}</button>
         <b>Episodio ${n}</b>
       </div>
-      <div class="player" id="pl"><button class="fsx" id="fsx">Salir ✕</button>${servers.length ? '' : '<p class="msg">No se encontraron servidores.</p>'}</div>
-      <div class="row" id="srv">${servers.map((s, k) => `<button class="chip" data-k="${k}">${esc(s.name)}</button>`).join('')}</div>
-      <div class="row">
+      <div class="player" id="pl" tabindex="0"><button class="fsx" id="fsx">Salir ✕</button>${servers.length ? '' : '<p class="msg">No se encontraron servidores.</p>'}</div>
+      <div class="row" id="pctrl">
+        <button class="btn" id="playBtn">▶ Reproducir / Pausar</button>
         <button class="btn sec" id="fs">⛶ Pantalla completa</button>
         ${prev ? `<a class="btn sec" href="#/watch/${src}/${enc(url)}/${prev}">◀ Anterior</a>` : ''}
-        ${next ? `<a class="btn" href="#/watch/${src}/${enc(url)}/${next}">Siguiente ▶</a>` : ''}
+        ${next ? `<a class="btn sec" href="#/watch/${src}/${enc(url)}/${next}">Siguiente ▶</a>` : ''}
       </div>
-      <p class="msg" style="padding:4px">${servers.length} servidores encontrados. Si uno no carga, prueba otro.</p>
+      <div class="row" id="srv">${servers.map((s, k) => `<button class="chip" data-k="${k}">${esc(s.name)}</button>`).join('')}</div>
+      <p class="msg" style="padding:4px">${servers.length} servidores encontrados. En TV pulsá OK en "Reproducir / Pausar" o sobre el video.</p>
       <div class="row"><button class="btn sec" id="tgS"></button><button class="btn sec" id="tgD"></button></div>
       <button class="btn sec" id="dg">🛠 Diagnóstico</button>
       <textarea id="dgbox" readonly style="display:none;width:100%;height:220px;margin-top:8px;background:#1a1d27;color:#ccc;border:0;border-radius:8px;font-size:11px"></textarea>`;
 
     $('#backBtn').onclick = () => history.back();
     const pl = $('#pl');
+    const triggerPlay = () => {
+      const vid = pl.querySelector('video');
+      if (vid) {
+        if (vid.paused) vid.play().catch(() => {});
+        else vid.pause();
+        return;
+      }
+      const r = pl.getBoundingClientRect();
+      const xr = (r.left + r.width / 2) / window.innerWidth;
+      const yr = (r.top + r.height / 2) / window.innerHeight;
+      if (window.TvBridge && window.TvBridge.tap) {
+        window.TvBridge.tap(xr, yr);
+      } else {
+        const f = pl.querySelector('iframe');
+        if (f) f.focus();
+      }
+    };
+    window.__triggerPlay = triggerPlay;
+    window.__exitFs = () => {
+      const curPl = $('#pl');
+      if (curPl && curPl.classList.contains('fs')) {
+        curPl.classList.remove('fs');
+        const fs = $('#fs');
+        if (fs) fs.focus();
+        return true;
+      }
+      return false;
+    };
+    $('#playBtn').onclick = triggerPlay;
+    pl.onclick = e => { if (e.target === pl) triggerPlay(); };
     let ptok = 0;
     const clearPl = () => pl.querySelectorAll('iframe,video,.pmsg').forEach(f => f.remove());
     const say = t => { clearPl(); const el = document.createElement('div'); el.className = 'pmsg'; el.style.cssText = 'color:#aaa;padding:16px;font-size:14px'; el.textContent = t; pl.appendChild(el); };
@@ -282,7 +317,7 @@ async function viewWatch(src, url, n) {
     $('#fs').onclick = () => { pl.classList.add('fs'); if (document.body.classList.contains('tv')) $('#fsx').focus(); };
     $('#fsx').onclick = () => { pl.classList.remove('fs'); if (document.body.classList.contains('tv')) $('#fs').focus(); };
     cur = idx; play(idx);
-    focusFirst('#fs');
+    focusFirst('#playBtn');
   } catch (e) {
     if (my === token) {
       app.innerHTML = `<button class="btn sec" id="backBtn">← Volver</button>` + errBox(e);
@@ -294,7 +329,7 @@ async function viewWatch(src, url, n) {
 
 /* ---- Navegación espacial con control remoto (Xiaomi TV Box / Android TV) ---- */
 function getFocusables() {
-  return [...document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled])')]
+  return [...document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), [tabindex="0"]')]
     .filter(el => el.offsetParent !== null && !el.closest('.hide'));
 }
 
@@ -365,14 +400,22 @@ window.addEventListener('keydown', e => {
   const active = document.activeElement;
   const typing = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA');
 
-  // Atajos en pantalla completa CSS
+  // Atajos en pantalla completa CSS y sobre el reproductor
   const pl = $('#pl');
   if (pl && pl.classList.contains('fs')) {
     const vid = pl.querySelector('video');
-    if (isBack) { e.preventDefault(); pl.classList.remove('fs'); const fs = $('#fs'); if (fs) fs.focus(); return; }
+    if (isBack) { e.preventDefault(); if (window.__exitFs) window.__exitFs(); return; }
     if (vid && isLeft) { e.preventDefault(); vid.currentTime = Math.max(0, vid.currentTime - 10); return; }
     if (vid && isRight) { e.preventDefault(); vid.currentTime = Math.min(vid.duration || 1e9, vid.currentTime + 10); return; }
-    if (vid && isOk && active !== $('#fsx')) { e.preventDefault(); vid.paused ? vid.play() : vid.pause(); return; }
+    if (isOk && active !== $('#fsx')) { e.preventDefault(); if (window.__triggerPlay) window.__triggerPlay(); return; }
+    if (isUp || isDown) { e.preventDefault(); const fsx = $('#fsx'); if (fsx) fsx.focus(); return; }
+    return;
+  }
+
+  if (pl && active === pl && isOk) {
+    e.preventDefault();
+    if (window.__triggerPlay) window.__triggerPlay();
+    return;
   }
 
   if (typing) {

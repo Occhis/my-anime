@@ -51,9 +51,12 @@ jobs:
           import android.content.pm.ActivityInfo;
           import android.os.Bundle;
           import android.os.Message;
+          import android.os.SystemClock;
+          import android.view.MotionEvent;
           import android.view.View;
           import android.view.ViewGroup;
           import android.webkit.CookieManager;
+          import android.webkit.JavascriptInterface;
           import android.webkit.WebChromeClient;
           import android.webkit.WebResourceRequest;
           import android.webkit.WebResourceResponse;
@@ -123,15 +126,48 @@ jobs:
                   wv.setWebViewClient(new Client(b));
                   chromeClient = new Chrome(b);
                   wv.setWebChromeClient(chromeClient);
+                  wv.addJavascriptInterface(new TvBridge(), "TvBridge");
                   wv.setFocusable(true);
                   wv.setFocusableInTouchMode(true);
                   wv.requestFocus();
+              }
+
+              public class TvBridge {
+                  @JavascriptInterface
+                  public void tap(final float xRatio, final float yRatio) {
+                      runOnUiThread(() -> {
+                          Bridge b = getBridge();
+                          if (b == null || b.getWebView() == null) return;
+                          WebView wv = b.getWebView();
+                          float x = Math.max(1f, Math.min(wv.getWidth() - 1f, wv.getWidth() * xRatio));
+                          float y = Math.max(1f, Math.min(wv.getHeight() - 1f, wv.getHeight() * yRatio));
+                          long now = SystemClock.uptimeMillis();
+                          MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
+                          MotionEvent up = MotionEvent.obtain(now, now + 60, MotionEvent.ACTION_UP, x, y, 0);
+                          wv.dispatchTouchEvent(down);
+                          wv.dispatchTouchEvent(up);
+                          down.recycle();
+                          up.recycle();
+                      });
+                  }
               }
 
               @Override
               public void onBackPressed() {
                   if (customView != null && chromeClient != null) {
                       chromeClient.onHideCustomView();
+                      return;
+                  }
+                  Bridge b = getBridge();
+                  if (b != null && b.getWebView() != null) {
+                      b.getWebView().evaluateJavascript(
+                          "(function(){return window.__exitFs ? window.__exitFs() : false;})()",
+                          val -> {
+                              if (!"true".equals(val)) {
+                                  MainActivity.super.onBackPressed();
+                              }
+                          }
+                      );
                       return;
                   }
                   super.onBackPressed();
