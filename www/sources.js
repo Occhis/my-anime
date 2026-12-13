@@ -315,5 +315,221 @@ const AV = {
   }
 };
 
-const SOURCES = { jkanime: JK, animeav1: AV };
-if (typeof module !== 'undefined') module.exports = { JK, AV };
+/* ---------- TioAnime ---------- */
+// Lee un arreglo JS declarado en la página (var videos = [...]) contando corchetes; solo JSON.parse, nunca eval.
+function jsArray(src, name) {
+  const m = new RegExp('(?:var|let|const)\\s+' + name + '\\s*=\\s*\\[').exec(src);
+  if (!m) return null;
+  const start = m.index + m[0].length - 1;
+  let depth = 0, str = null, esc = false;
+  for (let j = start; j < src.length; j++) {
+    const c = src[j];
+    if (str) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === str) str = null; continue; }
+    if (c === '"' || c === "'") { str = c; continue; }
+    if (c === '[') depth++;
+    else if (c === ']' && --depth === 0) {
+      const txt = src.slice(start, j + 1);
+      try { return JSON.parse(txt); } catch (e) {}
+      try {                                  // tolerante: comillas simples y comas finales
+        let out = '', k = 0;
+        while (k < txt.length) {
+          const q = txt[k];
+          if (q === '"' || q === "'") {
+            let s = '', n = k + 1;
+            while (n < txt.length && txt[n] !== q) { if (txt[n] === '\\' && n + 1 < txt.length) { s += txt[n] + txt[n + 1]; n += 2; } else s += txt[n++]; }
+            if (q === "'") s = s.replace(/\\'/g, "'").replace(/\\?"/g, '\\"');
+            out += '"' + s + '"'; k = n + 1;
+          } else { out += q; k++; }
+        }
+        return JSON.parse(out.replace(/,\s*([\]}])/g, '$1'));
+      } catch (e) {}
+      return null;
+    }
+  }
+  return null;
+}
+
+const TIO = {
+  id: 'tioanime', name: 'TioAnime', base: 'https://tioanime.com',
+  GENRES: { romance: 'romance', accion: 'accion', comedia: 'comedia', fantasia: 'fantasia' },
+  isOwn(u) { try { return new URL(u).hostname.replace(/^www\./, '') === 'tioanime.com'; } catch (e) { return false; } },
+  animeSlug(href) {                         // /anime/<slug>
+    const u = abs(href, TIO.base);
+    if (!TIO.isOwn(u)) return null;
+    const p = new URL(u).pathname.split('/').filter(Boolean);
+    return p[0] === 'anime' && p.length === 2 ? p[1] : null;
+  },
+  epInfo(href) {                            // /ver/<slug>-<n>
+    const u = abs(href, TIO.base);
+    if (!TIO.isOwn(u)) return null;
+    const p = new URL(u).pathname.split('/').filter(Boolean);
+    if (p[0] !== 'ver' || p.length !== 2) return null;
+    const m = p[1].match(/^(.+)-(\d+)$/);
+    return m ? { slug: m[1], ep: +m[2] } : null;
+  },
+  keyOf(href) { const e = TIO.epInfo(href); return e ? e.slug : TIO.animeSlug(href); },
+  box(a, doc) {                             // sube hasta la tarjeta que contiene solo este anime
+    let box = a;
+    for (let i = 0; i < 3; i++) {
+      const up = box.parentElement;
+      if (!up || up === doc.body) break;
+      const keys = new Set([...up.querySelectorAll('a[href]')].map(l => TIO.keyOf(l.getAttribute('href'))).filter(Boolean));
+      if (keys.size > 1) break;
+      box = up;
+    }
+    return box;
+  },
+  coverOf(box) {
+    const c = [];
+    box.querySelectorAll('img').forEach(i => {
+      ['data-src', 'data-original', 'data-lazy-src', 'src'].forEach(k => c.push(i.getAttribute(k)));
+      const ss = i.getAttribute('srcset') || i.getAttribute('data-srcset');
+      if (ss) c.push(ss.split(',')[0].trim().split(/\s+/)[0]);
+    });
+    const bg = box.querySelector('[data-setbg],[data-bg]');
+    if (bg) c.push(bg.getAttribute('data-setbg') || bg.getAttribute('data-bg'));
+    const ok = c.filter(x => x && !/^data:/i.test(x));
+    const best = ok.find(x => /\/uploads\//i.test(x)) || ok.find(x => !/logo|placeholder|blank|loading|spinner|\.svg(\?|$)/i.test(x));
+    return best ? abs(best.trim(), TIO.base) : '';
+  },
+  titleOf(box, a, ep) {
+    const h = box.querySelector('h3,h2,h4,.title');
+    let t = ((h && h.textContent) || a.getAttribute('title') || a.textContent || '').replace(/\s+/g, ' ').trim();
+    const half = (t.length - 1) / 2;        // "Titulo 11 Titulo 11" -> "Titulo 11"
+    if (Number.isInteger(half) && t[half] === ' ' && t.slice(0, half) === t.slice(half + 1)) t = t.slice(0, half);
+    if (ep) t = t.replace(new RegExp('\\s+' + ep + '$'), '');
+    return t;
+  },
+  parseAnimeCards(doc) {
+    const out = [];
+    doc.querySelectorAll('a[href*="/anime/"]').forEach(a => {
+      const slug = TIO.animeSlug(a.getAttribute('href'));
+      if (!slug) return;
+      const box = TIO.box(a, doc);
+      const title = TIO.titleOf(box, a, 0);
+      if (!title || title.length > 160) return;
+      out.push({ title, url: TIO.base + '/anime/' + slug, cover: TIO.coverOf(box) });
+    });
+    return uniqBy(out, 'url');
+  },
+  parseEpisodeCards(doc) {
+    const out = [];
+    doc.querySelectorAll('a[href*="/ver/"]').forEach(a => {
+      const e = TIO.epInfo(a.getAttribute('href'));
+      if (!e) return;
+      const box = TIO.box(a, doc);
+      const title = TIO.titleOf(box, a, e.ep);
+      if (!title || title.length > 160) return;
+      out.push({ title, url: TIO.base + '/anime/' + e.slug, cover: TIO.coverOf(box) });
+    });
+    return uniqBy(out, 'url');
+  },
+  async list(url) { return this.parseAnimeCards(toDoc(await get(url))); },
+  pageUrl(url, n) { const u = new URL(url); u.searchParams.set('p', n); return u.href; },
+  async latest() {
+    const doc = toDoc(await get(this.base + '/'));
+    const eps = this.parseEpisodeCards(doc);           // animes con episodio nuevo
+    const added = this.parseAnimeCards(doc);           // animes recién agregados
+    const cov = {};                                    // preferimos la portada vertical del anime
+    added.forEach(x => { if (x.cover) cov[x.url] = x.cover; });
+    eps.forEach(x => { if (x.cover && !cov[x.url]) cov[x.url] = x.cover; });
+    return uniqBy([...eps, ...added], 'url').map(x => ({ title: x.title, url: x.url, cover: cov[x.url] || '' }));
+  },
+  async search(q) {
+    const run = k => this.list(this.base + '/directorio?' + k + '=' + encodeURIComponent(q));
+    let items = await run('q');
+    if (items.length) return items;
+    try {                                              // respaldo: el nombre real del campo de búsqueda del sitio
+      const d = toDoc(await get(this.base + '/directorio'));
+      const inp = [...d.querySelectorAll('input[name]')].find(i => /^(q|search|buscar|query|s|name|nombre|term)$/i.test(i.getAttribute('name')));
+      const k = inp && inp.getAttribute('name');
+      if (k && k !== 'q') items = await run(k);
+    } catch (e) {}
+    return items;
+  },
+  async genre(g) {
+    const slug = this.GENRES[g] || g;
+    let items = await this.list(this.base + '/directorio?genero=' + encodeURIComponent(slug));
+    if (!items.length) items = await this.list(this.base + '/directorio?genero%5B%5D=' + encodeURIComponent(slug));   // formato antiguo
+    return items;
+  },
+  async detail(url) {
+    const slug = new URL(url).pathname.split('/').filter(Boolean)[1];
+    const html = await get(url);
+    const d = toDoc(html);
+    const meta = p => (d.querySelector('meta[property="' + p + '"]') || d.querySelector('meta[name="' + p + '"]') || {}).content || '';
+    const info = jsArray(html, 'anime_info');
+    let eps = (jsArray(html, 'episodes') || [])
+      .map(e => (e && typeof e === 'object') ? (Array.isArray(e) ? e[0] : (e.number ?? e.episode ?? e.id)) : e)
+      .map(n => parseInt(n)).filter(n => n >= 1);
+    if (!eps.length) {                                 // plan B: enlaces /ver/slug-N en el HTML
+      const re = new RegExp('/ver/' + slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '-(\\d+)', 'g');
+      let x; while ((x = re.exec(html))) eps.push(parseInt(x[1]));
+    }
+    eps = [...new Set(eps)].sort((a, b) => a - b);
+    const posterEl = d.querySelector('img[src*="/uploads/portadas/"], img[data-src*="/uploads/portadas/"]') || d.querySelector('article figure img');
+    let cover = posterEl && (posterEl.getAttribute('src') || posterEl.getAttribute('data-src'));
+    if (!cover && info && /^\d+$/.test(String(info[0]))) cover = '/uploads/portadas/' + info[0] + '.jpg';
+    if (!cover) cover = meta('og:image');
+    const h1 = d.querySelector('h1.title') || d.querySelector('h1');
+    const syn = d.querySelector('p.sinopsis');
+    return {
+      title: ((h1 && h1.textContent) || (info && info[1]) || meta('og:title')).replace(/\s*-\s*TioAnime\s*$/i, '').trim(),
+      cover: abs(cover || '', this.base),
+      synopsis: ((syn && syn.textContent) || meta('og:description') || meta('description') || '').replace(/\s+/g, ' ').trim(),
+      episodes: eps
+    };
+  },
+  episodeUrl(url, n) {
+    const slug = new URL(url).pathname.split('/').filter(Boolean)[1];
+    return this.base + '/ver/' + slug + '-' + n;
+  },
+  resolve(u) { return resolveDirect(u, this.base + '/'); },
+  async servers(epUrl) {
+    const html = await get(epUrl, this.base + '/');
+    const doc = toDoc(html);
+    const out = [];
+    const add = (name, url) => {
+      url = unesc(String(url || '')).trim();
+      const f = url.match(/src=["']([^"']+)["']/i);    // por si viene como <iframe src="...">
+      if (f) url = f[1];
+      if (url.startsWith('//')) url = 'https:' + url;
+      if (!/^https?:\/\//i.test(url) || out.some(o => o.url === url)) return;
+      out.push({ name: String(name || '').trim(), url });
+    };
+    // 1) lista oficial de reproductores: var videos = [["Okru","https://...",0,0], ...]
+    const vids = jsArray(html, 'videos');
+    (vids || []).forEach(v => {
+      if (Array.isArray(v)) add(v[0], v[1]);
+      else if (v && typeof v === 'object') add(v.server || v.name, v.url || v.src || v.code);
+    });
+    // 2) iframes sueltos en la página
+    if (!out.length) {
+      const adHost = /google|doubleclick|facebook|twitter|disqus|recaptcha|histats/i;
+      doc.querySelectorAll('iframe[src], iframe[data-src]').forEach((f, i) => {
+        const u = abs(f.getAttribute('src') || f.getAttribute('data-src'), this.base);
+        if (!adHost.test(u)) add('', u);
+      });
+    }
+    // 3) tabla de descargas: solo Mega se puede abrir embebido
+    const rows = [...doc.querySelectorAll('#downloads table tr, table tr')];
+    if (!out.some(o => /mega/i.test(o.name))) {
+      for (const tr of rows) {
+        const a = tr.querySelector('a[href*="mega.nz"]');
+        if (!a) continue;
+        const h = a.getAttribute('href');
+        const old = h.match(/mega\.nz\/#!([^\s"']+)/i), nw = h.match(/mega\.nz\/file\/([^#\s"']+)#([^\s"']+)/i);
+        if (old) add('Mega', 'https://mega.nz/embed#!' + old[1]);
+        else if (nw) add('Mega', 'https://mega.nz/embed/' + nw[1] + '#' + nw[2]);
+        break;
+      }
+    }
+    out.diag = 'TioAnime\nhtml=' + html.length + ' bytes\nvideos=' + (vids ? JSON.stringify(vids).slice(0, 1500) : '(no encontrado)') +
+      '\nfilas de descarga=' + rows.length + '\nencontrados=' + out.map(o => o.name + ' -> ' + o.url).join('\n') +
+      '\n\ncontexto:\n' + ((html.match(/[\s\S]{0,200}(?:var videos|videos\s*=)[\s\S]{0,300}/) || ['(sin "var videos")'])[0]);
+    return out;
+  }
+};
+
+const SOURCES = { jkanime: JK, animeav1: AV, tioanime: TIO };
+if (typeof module !== 'undefined') module.exports = { JK, AV, TIO };

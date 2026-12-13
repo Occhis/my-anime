@@ -112,6 +112,7 @@ jobs:
                   String u = currentUrl;
                   if (u.contains("/watch/animeav1/")) return "https://animeav1.com/";
                   if (u.contains("/watch/jkanime/")) return "https://jkanime.net/";
+                  if (u.contains("/watch/tioanime/")) return "https://tioanime.com/";
                   return null;
               }
 
