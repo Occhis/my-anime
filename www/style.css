@@ -46,8 +46,10 @@ body.tv a:focus, body.tv button:focus, body.tv input:focus, body.tv [tabindex="0
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 12px;
+  gap: 12px 18px;
+  margin-bottom: 14px;
+  padding: 4px 0;
+  overflow: visible;
 }
 .brand {
   font-size: 22px;
@@ -62,9 +64,10 @@ body.tv a:focus, body.tv button:focus, body.tv input:focus, body.tv [tabindex="0
 
 .chips {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   overflow-x: auto;
-  padding: 4px 2px;
+  padding: 12px 14px;
+  margin: -10px -14px;
   scrollbar-width: none;
 }
 .chips::-webkit-scrollbar { display: none; }
@@ -545,6 +548,8 @@ nav.hide { display: none; }
   body.watch-mode #app { padding-left: 42px; }
 
   .brand { font-size: 26px; }
+  .topbar { margin-bottom: 18px; }
+  .chips { gap: 12px; padding: 14px 16px; margin: -12px -16px; }
   .section-title { font-size: 20px; margin: 24px 0 10px; }
   .chip { padding: 10px 18px; font-size: 15px; }
   .btn { padding: 11px 20px; font-size: 16px; }

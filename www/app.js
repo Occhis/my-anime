@@ -23,17 +23,22 @@ function syncTvMode() {
 syncTvMode();
 window.addEventListener('resize', syncTvMode);
 
-const hasValidImg = u => typeof u === 'string' && /^https?:\/\/.+\./i.test(u.trim());
+const hasValidImg = u => {
+  if (typeof u !== 'string') return false;
+  try {
+    const parsed = new URL(u.trim());
+    return /^https?:$/.test(parsed.protocol) && parsed.pathname.length > 1;
+  } catch (e) { return false; }
+};
 
-/* Filtra tarjetas con títulos genéricos/rotos sin imagen antes de renderizar */
+/* Filtra tarjetas con títulos genéricos/rotos antes de renderizar */
 function cleanItems(list) {
   const seenUrls = new Set();
-  const junkTitle = /^(detalles|ver|buscado recientemente:?|inicio|anime)$/i;
+  const junkTitle = /^(detalles|ver|ver más|buscado recientemente:?|inicio|anime)$/i;
   return (list || []).filter(a => {
     if (!a || !a.url || seenUrls.has(a.url)) return false;
     const t = String(a.title || '').trim();
-    if (!t) return false;
-    if (junkTitle.test(t) && !hasValidImg(a.cover)) return false;
+    if (!t || junkTitle.test(t)) return false;
     seenUrls.add(a.url);
     return true;
   });
