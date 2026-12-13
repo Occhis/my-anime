@@ -18,6 +18,27 @@ jobs:
       - run: npm install
       - run: npx cap add android
       - run: npx cap sync android
+      - name: Habilitar Android TV (Xiaomi TV Box) en AndroidManifest
+        run: |
+          python3 - <<'PYEOF'
+          p = "android/app/src/main/AndroidManifest.xml"
+          txt = open(p, "r", encoding="utf-8").read()
+          feats = (
+              '    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />\n'
+              '    <uses-feature android:name="android.software.leanback" android:required="false" />\n'
+          )
+          if "android.software.leanback" not in txt:
+              txt = txt.replace("<application", feats + "    <application", 1)
+          if "android:banner=" not in txt:
+              txt = txt.replace("<application", '<application android:banner="@mipmap/ic_launcher"', 1)
+          if "LEANBACK_LAUNCHER" not in txt:
+              txt = txt.replace(
+                  '<category android:name="android.intent.category.LAUNCHER" />',
+                  '<category android:name="android.intent.category.LAUNCHER" />\n                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />',
+                  1
+              )
+          open(p, "w", encoding="utf-8").write(txt)
+          PYEOF
       - name: Anti-anuncios nativo (MainActivity)
         run: |
           DIR=android/app/src/main/java/com/mianime/app
@@ -69,6 +90,7 @@ jobs:
               private volatile String currentUrl = "";
               private View customView;
               private WebChromeClient.CustomViewCallback customCb;
+              private Chrome chromeClient;
 
               private static boolean isAd(String host) {
                   if (host == null) return false;
@@ -97,7 +119,20 @@ jobs:
                   st.setJavaScriptCanOpenWindowsAutomatically(false);
                   st.setMediaPlaybackRequiresUserGesture(false);
                   wv.setWebViewClient(new Client(b));
-                  wv.setWebChromeClient(new Chrome(b));
+                  chromeClient = new Chrome(b);
+                  wv.setWebChromeClient(chromeClient);
+                  wv.setFocusable(true);
+                  wv.setFocusableInTouchMode(true);
+                  wv.requestFocus();
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (customView != null && chromeClient != null) {
+                      chromeClient.onHideCustomView();
+                      return;
+                  }
+                  super.onBackPressed();
               }
 
               private class Client extends BridgeWebViewClient {

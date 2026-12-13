@@ -1,40 +1,326 @@
-:root{--bg:#0f1117;--card:#1a1d27;--acc:#7c5cff;--tx:#eceef5;--mut:#8b90a3}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,sans-serif}
-#app{padding:calc(env(safe-area-inset-top,0px) + 12px) 12px 80px;max-width:900px;margin:auto}
-h1{font-size:22px;margin:4px 0 10px}
-a{color:inherit;text-decoration:none}
-.chips{display:flex;gap:8px;overflow-x:auto;margin-bottom:10px}
-.chip{padding:7px 14px;border-radius:20px;background:var(--card);font-size:14px;white-space:nowrap;border:0;color:var(--tx)}
-.chip.on{background:var(--acc)}
-form{display:flex;gap:8px;margin-bottom:12px}
-input{flex:1;padding:11px;border-radius:10px;border:0;background:var(--card);color:var(--tx);font-size:15px}
-button{font:inherit}
-.btn{padding:10px 14px;border-radius:10px;border:0;background:var(--acc);color:#fff;font-size:14px}
-.btn.sec{background:var(--card);color:var(--tx)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:10px}
-.card{background:var(--card);border-radius:10px;overflow:hidden;display:block}
-.card img{width:100%;aspect-ratio:2/3;object-fit:cover;display:block;background:#222}
-.card span{display:block;padding:6px;font-size:12px;line-height:1.25;max-height:3.9em;overflow:hidden}
-.msg{color:var(--mut);padding:20px 4px;grid-column:1/-1}
-.det{display:flex;gap:12px;margin:8px 0}
-.det img{width:110px;border-radius:10px;align-self:flex-start}
-.det h2{margin:0 0 6px;font-size:18px}
-.syn{color:var(--mut);font-size:13px;line-height:1.4;max-height:9em;overflow:auto}
-.eps{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:8px;margin-top:12px}
-.ep{padding:11px 0;text-align:center;background:var(--card);border-radius:8px;font-size:14px}
-.ep.seen{background:#2a2540;color:var(--mut)}
-.ep.last{outline:2px solid var(--acc)}
-.player{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden}
-.player iframe{width:100%;height:100%;border:0}
-.player.fs{position:fixed;inset:0;z-index:50;border-radius:0;aspect-ratio:auto}
-.fsx{display:none;position:absolute;top:8px;right:8px;z-index:60;background:#000a;color:#fff;border:0;border-radius:8px;padding:8px 12px}
-.player.fs .fsx{display:block}
-.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
-nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#12141c;border-top:1px solid #222;padding-bottom:env(safe-area-inset-bottom,0px)}
-nav a{flex:1;text-align:center;padding:14px 0;color:var(--mut);font-size:14px}
-nav a.on{color:var(--acc)}
-nav.hide{display:none}
-.section-title { font-size: 16px; font-weight: bold; margin: 16px 0 8px; color: var(--tx); display: flex; justify-content: space-between; align-items: center; }
-.horizontal-grid { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 8px; }
-.horizontal-grid .card { min-width: 105px; width: 105px; flex-shrink: 0; }
+:root {
+  --bg: #0f1117;
+  --bg2: #141722;
+  --card: #1a1d27;
+  --card-h: #232736;
+  --bd: rgba(255, 255, 255, .07);
+  --acc: #7c5cff;
+  --acc-glow: rgba(124, 92, 255, .45);
+  --tx: #eceef5;
+  --mut: #8b90a3;
+  --nav-w: 84px;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--tx);
+  font-family: system-ui, -apple-system, sans-serif;
+  overflow-x: hidden;
+}
+
+#app {
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px 86px;
+  max-width: 960px;
+  margin: auto;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+h1 { font-size: 22px; margin: 4px 0; letter-spacing: -.2px; }
+a { color: inherit; text-decoration: none; }
+
+/* Foco de alto contraste para control remoto (Xiaomi TV Box) */
+a:focus-visible, button:focus-visible, input:focus-visible,
+body.tv a:focus, body.tv button:focus, body.tv input:focus {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px var(--acc-glow);
+}
+
+.chips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 2px 10px;
+  scrollbar-width: none;
+}
+.chips::-webkit-scrollbar { display: none; }
+
+.chip {
+  padding: 8px 15px;
+  border-radius: 20px;
+  background: var(--card);
+  border: 1px solid var(--bd);
+  font-size: 14px;
+  white-space: nowrap;
+  color: var(--tx);
+  cursor: pointer;
+  transition: transform .14s ease, background .14s ease;
+}
+.chip.on { background: var(--acc); border-color: transparent; font-weight: 600; }
+
+form { display: flex; gap: 8px; margin-bottom: 14px; }
+input {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--bd);
+  background: var(--card);
+  color: var(--tx);
+  font-size: 15px;
+}
+input::placeholder { color: var(--mut); }
+
+button { font: inherit; cursor: pointer; }
+.btn {
+  padding: 10px 15px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: var(--acc);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: transform .14s ease, background .14s ease;
+}
+.btn.sec { background: var(--card); border-color: var(--bd); color: var(--tx); }
+
+.section-title {
+  font-size: 16px;
+  font-weight: 700;
+  margin: 18px 0 10px;
+  color: var(--tx);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  gap: 11px;
+}
+
+.horizontal-grid {
+  display: flex;
+  gap: 11px;
+  overflow-x: auto;
+  padding: 4px 2px 10px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+.horizontal-grid::-webkit-scrollbar { display: none; }
+.horizontal-grid .card { min-width: 110px; width: 110px; flex-shrink: 0; scroll-snap-align: start; }
+
+.card {
+  position: relative;
+  background: var(--card);
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: transform .16s ease, border-color .16s ease;
+}
+.card:focus, .card:hover { border-color: var(--acc); }
+.card img {
+  width: 100%;
+  aspect-ratio: 2/3;
+  object-fit: cover;
+  display: block;
+  background: #222533;
+}
+.card span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding: 7px 8px;
+  font-size: 12.5px;
+  line-height: 1.3;
+  min-height: 3.3em;
+}
+.card .badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  background: rgba(15, 17, 23, .86);
+  border: 1px solid var(--bd);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.msg { color: var(--mut); padding: 20px 4px; grid-column: 1 / -1; }
+
+/* Detalle */
+.det { display: flex; gap: 14px; margin: 10px 0 14px; }
+.det img {
+  width: 118px;
+  aspect-ratio: 2/3;
+  object-fit: cover;
+  border-radius: 12px;
+  border: 1px solid var(--bd);
+  align-self: flex-start;
+  flex-shrink: 0;
+}
+.det h2 { margin: 0 0 8px; font-size: 19px; line-height: 1.25; }
+.syn { color: var(--mut); font-size: 13.5px; line-height: 1.48; max-height: 10em; overflow: auto; }
+
+.eps-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+.eps {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.ep {
+  padding: 12px 0;
+  text-align: center;
+  background: var(--card);
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  transition: transform .14s ease, background .14s ease;
+}
+.ep.seen { background: #26213c; color: var(--mut); }
+.ep.last { outline: 2px solid var(--acc); color: #fff; font-weight: 700; }
+
+/* Reproductor */
+.player {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16/9;
+  max-height: 70vh;
+  background: #000;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--bd);
+}
+.player iframe, .player video { width: 100%; height: 100%; border: 0; background: #000; }
+.player.fs {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  max-height: none;
+  border-radius: 0;
+  border: 0;
+  aspect-ratio: auto;
+}
+.fsx {
+  display: none;
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 60;
+  background: rgba(0, 0, 0, .72);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, .25);
+  border-radius: 10px;
+  padding: 9px 14px;
+}
+.player.fs .fsx { display: block; }
+
+.row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; align-items: center; }
+
+/* Barra inferior en celular */
+nav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: flex;
+  background: rgba(18, 20, 28, .96);
+  backdrop-filter: blur(8px);
+  border-top: 1px solid var(--bd);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+nav a {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 0;
+  color: var(--mut);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+nav a .ico { font-size: 16px; line-height: 1.1; }
+nav a.on { color: var(--acc); font-weight: 700; }
+nav.hide { display: none; }
+
+/* ====== MODO TV / PANTALLA ANCHA (Xiaomi TV Box, tablets horizontales) ====== */
+@media (min-width: 900px) {
+  body { font-size: 17px; }
+
+  nav {
+    top: 0;
+    bottom: 0;
+    right: auto;
+    width: var(--nav-w);
+    flex-direction: column;
+    justify-content: center;
+    gap: 14px;
+    padding: 16px 8px;
+    border-top: 0;
+    border-right: 1px solid var(--bd);
+  }
+  nav a {
+    flex: 0;
+    padding: 14px 6px;
+    border-radius: 12px;
+    font-size: 13px;
+  }
+  nav a.on { background: rgba(124, 92, 255, .16); }
+
+  #app {
+    max-width: none;
+    margin: 0;
+    padding: 26px 40px 36px calc(var(--nav-w) + 34px);
+  }
+  body.watch-mode #app { padding-left: 40px; }
+
+  h1 { font-size: 28px; }
+  .section-title { font-size: 20px; margin: 22px 0 12px; }
+  .chip, .btn { padding: 11px 18px; font-size: 16px; }
+  input { padding: 13px 16px; font-size: 17px; }
+
+  .grid { grid-template-columns: repeat(auto-fill, minmax(152px, 1fr)); gap: 16px; }
+  .horizontal-grid { gap: 16px; padding: 8px 6px 14px; }
+  .horizontal-grid .card { min-width: 156px; width: 156px; }
+  .card span { font-size: 14.5px; padding: 9px 10px; }
+  .card:focus { transform: scale(1.05); z-index: 2; }
+
+  .det img { width: 170px; }
+  .det h2 { font-size: 26px; }
+  .syn { font-size: 16px; max-height: 11em; }
+
+  .eps { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 10px; }
+  .ep { padding: 14px 0; font-size: 16px; }
+  .ep:focus, .btn:focus, .chip:focus { transform: scale(1.05); }
+
+  .player { max-width: 1120px; max-height: 68vh; }
+}
