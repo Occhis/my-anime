@@ -21,6 +21,7 @@ jobs:
       - name: Habilitar Android TV (Xiaomi TV Box) en AndroidManifest
         run: |
           python3 - <<'PYEOF'
+          import re
           p = "android/app/src/main/AndroidManifest.xml"
           txt = open(p, "r", encoding="utf-8").read()
           feats = (
@@ -32,10 +33,11 @@ jobs:
           if "android:banner=" not in txt:
               txt = txt.replace("<application", '<application android:banner="@mipmap/ic_launcher"', 1)
           if "LEANBACK_LAUNCHER" not in txt:
-              txt = txt.replace(
-                  '<category android:name="android.intent.category.LAUNCHER" />',
-                  '<category android:name="android.intent.category.LAUNCHER" />\n                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />',
-                  1
+              txt = re.sub(
+                  r'(<category\s+android:name="android\.intent\.category\.LAUNCHER"\s*/>)',
+                  r'\1\n                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />',
+                  txt,
+                  count=1
               )
           open(p, "w", encoding="utf-8").write(txt)
           PYEOF
